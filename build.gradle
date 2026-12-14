@@ -17,11 +17,44 @@ repositories {
 
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'io.micrometer:micrometer-registry-prometheus'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.2.0'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
 }
 
+// Integration tests live in their own source set so the default `test` task
+// (and CI) never needs Docker. Run them with `./gradlew integrationTest` while
+// the bank simulator is up (`docker compose up`).
+sourceSets {
+    integrationTest {
+        java.srcDir 'src/integrationTest/java'
+        resources.srcDir 'src/integrationTest/resources'
+        compileClasspath += sourceSets.main.output + sourceSets.test.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.test.output
+    }
+}
+
+configurations {
+    integrationTestImplementation.extendsFrom testImplementation
+    integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
 tasks.named('test') {
     useJUnitPlatform()
+    // Allow Mockito's bundled Byte Buddy to run on JDKs newer than it officially
+    // supports (e.g. local JDK 26). No effect on the Java 17 target.
+    systemProperty 'net.bytebuddy.experimental', 'true'
+}
+
+tasks.register('integrationTest', Test) {
+    description = 'Runs integration tests against the bank simulator.'
+    group = 'verification'
+    testClassesDirs = sourceSets.integrationTest.output.classesDirs
+    classpath = sourceSets.integrationTest.runtimeClasspath
+    useJUnitPlatform()
+    systemProperty 'net.bytebuddy.experimental', 'true'
+    shouldRunAfter tasks.named('test')
 }

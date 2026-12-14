@@ -35,3 +35,6 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Working docs (design spec + implementation plan) — kept local, not committed ###
+docs/superpowers/
