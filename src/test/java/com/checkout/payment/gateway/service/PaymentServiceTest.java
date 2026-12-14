@@ -3,7 +3,6 @@ package com.checkout.payment.gateway.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -24,7 +23,11 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 class PaymentServiceTest {
@@ -111,18 +114,36 @@ class PaymentServiceTest {
   }
 
   @Test
-  void concurrentDuplicateWhileWinnerInFlightReturnsConflict() {
-    InMemoryIdempotencyStore store = new InMemoryIdempotencyStore();
+  void concurrentDuplicateWhileWinnerInFlightReturnsConflict() throws Exception {
     PaymentService svc = new PaymentService(
         new InMemoryPaymentRepository(), acquiringBank, clock,
-        new PaymentMetrics(new SimpleMeterRegistry()), store);
-    // Simulate a first request that has claimed the key but not yet saved a payment
-    // (still waiting on the bank): the key points at an id the repository does not hold.
-    store.reserve("key-inflight", UUID.randomUUID());
+        new PaymentMetrics(new SimpleMeterRegistry()), new InMemoryIdempotencyStore());
 
-    assertThatThrownBy(() -> svc.process(CARD, 1050L, "GBP", "key-inflight"))
-        .isInstanceOf(PaymentInProgressException.class);
-    verify(acquiringBank, never()).authorize(any(), anyLong(), any());
+    // The winning thread blocks inside the bank call (key claimed, payment not yet saved)
+    // until we release it, so the duplicate request races it for real rather than a pre-seed.
+    CountDownLatch bankEntered = new CountDownLatch(1);
+    CountDownLatch releaseBank = new CountDownLatch(1);
+    when(acquiringBank.authorize(CARD, 1050L, "GBP")).thenAnswer(invocation -> {
+      bankEntered.countDown();
+      releaseBank.await(2, TimeUnit.SECONDS);
+      return new BankAuthorization(true, "auth-1");
+    });
+
+    ExecutorService pool = Executors.newSingleThreadExecutor();
+    Future<Payment> winner = pool.submit(() -> svc.process(CARD, 1050L, "GBP", "race-key"));
+    try {
+      assertThat(bankEntered.await(2, TimeUnit.SECONDS)).isTrue();
+
+      // Same key, while the winner is still in flight: must not reach the bank.
+      assertThatThrownBy(() -> svc.process(CARD, 1050L, "GBP", "race-key"))
+          .isInstanceOf(PaymentInProgressException.class);
+
+      releaseBank.countDown();
+      assertThat(winner.get(2, TimeUnit.SECONDS).status()).isEqualTo(PaymentStatus.AUTHORIZED);
+      verify(acquiringBank, times(1)).authorize(CARD, 1050L, "GBP");
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   @Test

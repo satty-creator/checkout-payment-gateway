@@ -114,4 +114,18 @@ class SimulatorBankClientTest {
     assertThatThrownBy(() -> client.authorize(CARD, 1050L, "GBP"))
         .isInstanceOf(BankErrorException.class);
   }
+
+  @Test
+  void unreadableSuccessBodyMapsToUnknownAndIsStillTimed() {
+    // A 200 whose body cannot be parsed may still mean the bank authorized, so the outcome
+    // is unknown (504), not a definite error (500). The call must still be recorded.
+    server.expect(requestTo("http://localhost:8080/payments"))
+        .andRespond(withSuccess("not json", MediaType.APPLICATION_JSON));
+
+    assertThatThrownBy(() -> client.authorize(CARD, 1050L, "GBP"))
+        .isInstanceOf(BankTimeoutException.class);
+    assertThat(meterRegistry.timer("bank.request.duration", "status", "DECODE_ERROR").count())
+        .isEqualTo(1L);
+    server.verify();
+  }
 }

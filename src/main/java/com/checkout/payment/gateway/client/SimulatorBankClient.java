@@ -18,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 @Component
@@ -55,6 +56,12 @@ public class SimulatorBankClient implements AcquiringBank {
     } catch (ResourceAccessException ex) {
       observe("NONE", start);
       throw mapTransport(ex);
+    } catch (RestClientException ex) {
+      // A response arrived but its body could not be read (e.g. unparseable JSON on a 200).
+      // The bank may have authorized, so the outcome is unknown, not a definite error — and
+      // the call is still recorded so it is not invisible to monitoring.
+      observe("DECODE_ERROR", start);
+      throw new BankTimeoutException("Bank response could not be read", ex);
     }
   }
 

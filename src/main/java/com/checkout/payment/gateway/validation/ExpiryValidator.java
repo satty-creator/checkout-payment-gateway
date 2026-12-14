@@ -27,8 +27,15 @@ public class ExpiryValidator implements ConstraintValidator<ValidExpiry, Payment
     }
 
     YearMonth now = YearMonth.now(clock);
-    YearMonth expiry = YearMonth.of(year, month);
-    boolean valid = !expiry.isBefore(now) && year <= now.getYear() + MAX_YEARS_AHEAD;
+    // Bound the year before building a YearMonth. YearMonth.of rejects years outside
+    // +/-999,999,999 with a DateTimeException; left unguarded that escapes the validator
+    // as a 500 instead of a clean 400. An out-of-range year is invalid anyway.
+    boolean valid;
+    if (year < now.getYear() || year > now.getYear() + MAX_YEARS_AHEAD) {
+      valid = false;
+    } else {
+      valid = !YearMonth.of(year, month).isBefore(now);
+    }
 
     if (!valid) {
       context.disableDefaultConstraintViolation();

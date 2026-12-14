@@ -58,6 +58,13 @@ class PaymentRequestValidationTest {
   }
 
   @Test
+  void absurdlyLargeExpiryYearIsInvalidNotAnException() {
+    // A year beyond YearMonth's range must fail validation cleanly, not throw (which would
+    // surface as a 500 instead of a 400).
+    assertThat(expiryValidator.isValid(withExpiry(1, Integer.MAX_VALUE), mockContext())).isFalse();
+  }
+
+  @Test
   void nullExpiryFieldsDeferToNotNull() {
     assertThat(expiryValidator.isValid(
         new PaymentRequest("4111111111111111", null, null, "GBP", 1050L, "123"), mockContext()))
