@@ -3,6 +3,8 @@ package com.checkout.payment.gateway.controller;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -54,7 +56,7 @@ class PaymentsControllerPostTest {
     UUID id = UUID.randomUUID();
     Payment payment = new Payment(id, PaymentStatus.AUTHORIZED, "1111", 12, 2030,
         "GBP", 1050L, "auth-1", Instant.now());
-    when(paymentService.process(any(), anyLong(), anyString())).thenReturn(payment);
+    when(paymentService.process(any(), anyLong(), anyString(), any())).thenReturn(payment);
 
     postValid()
         .andExpect(status().isCreated())
@@ -69,7 +71,7 @@ class PaymentsControllerPostTest {
     UUID id = UUID.randomUUID();
     Payment payment = new Payment(id, PaymentStatus.DECLINED, "1111", 12, 2030,
         "GBP", 1050L, null, Instant.now());
-    when(paymentService.process(any(), anyLong(), anyString())).thenReturn(payment);
+    when(paymentService.process(any(), anyLong(), anyString(), any())).thenReturn(payment);
 
     postValid()
         .andExpect(status().isCreated())
@@ -78,7 +80,7 @@ class PaymentsControllerPostTest {
 
   @Test
   void bankUnavailableMapsTo502() throws Exception {
-    when(paymentService.process(any(), anyLong(), anyString()))
+    when(paymentService.process(any(), anyLong(), anyString(), any()))
         .thenThrow(new BankUnavailableException("down"));
 
     postValid().andExpect(status().isBadGateway());
@@ -86,7 +88,7 @@ class PaymentsControllerPostTest {
 
   @Test
   void bankTimeoutMapsTo504() throws Exception {
-    when(paymentService.process(any(), anyLong(), anyString()))
+    when(paymentService.process(any(), anyLong(), anyString(), any()))
         .thenThrow(new BankTimeoutException("timeout"));
 
     postValid().andExpect(status().isGatewayTimeout());
@@ -94,9 +96,23 @@ class PaymentsControllerPostTest {
 
   @Test
   void bankErrorMapsTo500() throws Exception {
-    when(paymentService.process(any(), anyLong(), anyString()))
+    when(paymentService.process(any(), anyLong(), anyString(), any()))
         .thenThrow(new BankErrorException("bad"));
 
     postValid().andExpect(status().isInternalServerError());
+  }
+
+  @Test
+  void idempotencyKeyHeaderIsForwardedToService() throws Exception {
+    UUID id = UUID.randomUUID();
+    Payment payment = new Payment(id, PaymentStatus.AUTHORIZED, "1111", 12, 2030,
+        "GBP", 1050L, "auth-1", Instant.now());
+    when(paymentService.process(any(), anyLong(), anyString(), any())).thenReturn(payment);
+
+    mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON)
+            .header("Idempotency-Key", "abc-123").content(VALID))
+        .andExpect(status().isCreated());
+
+    verify(paymentService).process(any(), anyLong(), anyString(), eq("abc-123"));
   }
 }

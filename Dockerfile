@@ -4,6 +4,10 @@ WORKDIR /workspace
 COPY gradlew .
 COPY gradle gradle
 COPY build.gradle settings.gradle ./
+# Resolve dependencies first, in their own layer. This layer is cached and only
+# re-runs when build.gradle/settings.gradle change, so editing source code no
+# longer re-downloads every dependency.
+RUN ./gradlew --no-daemon dependencies --configuration runtimeClasspath
 COPY src src
 RUN ./gradlew --no-daemon bootJar
 

@@ -90,7 +90,7 @@ class PaymentsControllerPostValidationTest {
 
     postJson(body)
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.errors[*].code", hasItem("expiry_in_past")))
+        .andExpect(jsonPath("$.errors[*].code", hasItem("expiry_invalid")))
         .andExpect(jsonPath("$.errors[*].field", hasItem("expiry_month")));
   }
 

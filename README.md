@@ -24,7 +24,7 @@ docker compose up --build
 ```
 
 - API: `http://localhost:8090`
-- Health: `GET http://localhost:8090/health` → `{"status":"UP"}` (also `/actuator/health`)
+- Health: `GET http://localhost:8090/actuator/health` → `{"status":"UP"}`
 - Metrics: `GET http://localhost:8090/actuator/prometheus`
 - Swagger UI: `http://localhost:8090/swagger-ui/index.html`
 
@@ -54,6 +54,9 @@ Request (all fields required):
 - `amount`: a positive integer in the currency's **minor units** (e.g. `1050` = £10.50).
 - `cvv`: string, 3–4 digits.
 
+Optional header: `Idempotency-Key` — retries with the same key return the original payment
+instead of charging again (`409 Conflict` if the first attempt is still in flight).
+
 Responses:
 
 | Outcome | Status | Body |
@@ -61,6 +64,7 @@ Responses:
 | Authorized | `201 Created` + `Location: /payments/{id}` | `PaymentResponse`, `status: "Authorized"` |
 | Declined | `201 Created` + `Location` | `PaymentResponse`, `status: "Declined"` |
 | Rejected (validation) | `400 Bad Request` | `ProblemDetail`, `payment_status: "Rejected"`, `errors[]` |
+| Duplicate key in flight | `409 Conflict` | `ProblemDetail` — same `Idempotency-Key` still processing |
 | Bank unavailable (definite no-op) | `502 Bad Gateway` | `ProblemDetail` |
 | Bank outcome unknown (timeout) | `504 Gateway Timeout` | `ProblemDetail` |
 | Bank/our error | `500 Internal Server Error` | `ProblemDetail` |
@@ -109,10 +113,13 @@ id, or `400` for a non-UUID id.
 
 - The in-memory store is a `ConcurrentHashMap`, safe for concurrent requests. Each payment gets
   a server-generated UUID, so concurrent writes never collide.
-- **Idempotency is deliberately out of scope but designed for.** There is no `Idempotency-Key`
-  handling yet, so a client that retries a request whose response it never saw can create a
-  second payment. The "persist nothing on an unknown outcome" rule above limits the blast
-  radius; a production version would add an idempotency key (see below).
+- **`Idempotency-Key` is supported.** A client may send an optional `Idempotency-Key` header on
+  `POST /payments`. The key is claimed atomically (`IdempotencyStore`) before the bank is
+  called, so a retried request returns the original payment instead of charging the card twice.
+  A retry while the first attempt is still in flight gets `409 Conflict`; a key whose attempt
+  fails (e.g. a bank error) is released, so the retry is a clean fresh attempt. The store is
+  in-memory, so keys are lost on restart, and it does not fingerprint the request body yet —
+  reusing a key with a different payload replays the original payment (see below).
 - Every request carries a correlation id: `RequestIdFilter` honours a well-formed inbound
   `X-Request-Id` (or generates one), puts it in the SLF4J MDC, and echoes it on the response.
   Every log line carries it, and one structured, PII-free line is logged per terminal outcome.
@@ -139,8 +146,10 @@ id, or `400` for a non-UUID id.
 
 ## What I'd improve next
 
-1. **`Idempotency-Key`** on `POST /payments`, with a short-lived store mapping key → result, so
-   retries are safe.
+1. **Durable, request-aware idempotency.** The `Idempotency-Key` store is in-memory; move it to
+   the same datastore as payments (a unique constraint gives the guarantee across instances),
+   add a TTL, and fingerprint the request body so reusing a key with a different payload returns
+   `422` rather than replaying the original payment.
 2. **A real datastore** (the repository is already a port — `PaymentRepository` — so this is a
    new adapter, not a rewrite) plus a **pending/reconciliation** state for the `504` unknown
    case, reconciled against the bank out of band.

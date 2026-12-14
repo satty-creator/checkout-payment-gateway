@@ -36,6 +36,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
   }
 
+  @ExceptionHandler(PaymentInProgressException.class)
+  public ProblemDetail handlePaymentInProgress(PaymentInProgressException ex) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+  }
+
   @ExceptionHandler(BankUnavailableException.class)
   public ProblemDetail handleBankUnavailable(BankUnavailableException ex) {
     record(Outcome.BANK_UNAVAILABLE);
@@ -110,7 +115,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     String field = snakeCase(fieldError.getField());
     return switch (constraint) {
       case "NotNull", "NotBlank" -> field + "_required";
-      case "ValidExpiry" -> "expiry_in_past";
+      case "ValidExpiry" -> "expiry_invalid";
       case "SupportedCurrency" -> "currency_unsupported";
       default -> field + "_invalid";
     };

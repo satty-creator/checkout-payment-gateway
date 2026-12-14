@@ -10,6 +10,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.checkout.payment.gateway.client.AcquiringBank;
 import com.checkout.payment.gateway.model.BankAuthorization;
 import com.checkout.payment.gateway.model.CardDetails;
+import com.checkout.payment.gateway.repository.InMemoryIdempotencyStore;
 import com.checkout.payment.gateway.repository.InMemoryPaymentRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -31,7 +32,7 @@ class PaymentLoggingTest {
   private final Clock clock = Clock.fixed(Instant.parse("2026-02-01T10:00:00Z"), ZoneOffset.UTC);
   private final PaymentService service = new PaymentService(
       new InMemoryPaymentRepository(), acquiringBank, clock,
-      new PaymentMetrics(new SimpleMeterRegistry()));
+      new PaymentMetrics(new SimpleMeterRegistry()), new InMemoryIdempotencyStore());
 
   private Logger serviceLogger;
   private ListAppender<ILoggingEvent> appender;
@@ -57,7 +58,7 @@ class PaymentLoggingTest {
         org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString()))
         .thenReturn(new BankAuthorization(true, "auth-1"));
 
-    service.process(new CardDetails(PAN, 4, 2027, CVV), 1050L, "GBP");
+    service.process(new CardDetails(PAN, 4, 2027, CVV), 1050L, "GBP", null);
 
     String logs = appender.list.stream()
         .map(ILoggingEvent::getFormattedMessage)

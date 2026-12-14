@@ -38,7 +38,7 @@ docker compose up --build          # whole stack: gateway (:8090) + simulator
 
 Layered, grouped by role under `com.checkout.payment.gateway`:
 
-- `controller/` — REST endpoints: `PaymentsController` (`POST /payments`, `GET /payments/{id}`), `HealthController` (`/health`). Thin; delegate to the service.
+- `controller/` — REST endpoints: `PaymentsController` (`POST /payments`, `GET /payments/{id}`). Thin; delegate to the service. (Health is served by Spring Boot Actuator at `/actuator/health`.)
 - `service/` — `PaymentService` (orchestration: validate → bank → persist → outcome) and `PaymentMetrics` (Micrometer counter/timer).
 - `client/` — acquiring-bank integration: `AcquiringBank` (port) + `SimulatorBankClient` (`RestTemplate` impl calling the simulator).
 - `repository/` — `PaymentRepository` (port) + `InMemoryPaymentRepository` (**thread-safe** `ConcurrentHashMap<UUID, Payment>`; not a DB, lost on restart).

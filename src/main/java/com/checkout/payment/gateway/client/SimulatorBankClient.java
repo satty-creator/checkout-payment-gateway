@@ -14,6 +14,7 @@ import java.net.UnknownHostException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
@@ -43,10 +44,10 @@ public class SimulatorBankClient implements AcquiringBank {
 
     long start = System.nanoTime();
     try {
-      BankPaymentResponse response =
-          restTemplate.postForObject(paymentsUrl, body, BankPaymentResponse.class);
-      observe("200", start);
-      return toAuthorization(response);
+      ResponseEntity<BankPaymentResponse> response =
+          restTemplate.postForEntity(paymentsUrl, body, BankPaymentResponse.class);
+      observe(String.valueOf(response.getStatusCode().value()), start);
+      return toAuthorization(response.getBody());
     } catch (HttpStatusCodeException ex) {
       String status = String.valueOf(ex.getStatusCode().value());
       observe(status, start);
